@@ -38,7 +38,7 @@ namespace TemperatureMonitor
         
         string? worldSpecificPath;
         private Translation? translation;
-        private TemperatureImGuiDialog? temperatureImGuiDialog;
+        private TemperatureDialog? temperatureDialog;   // NOWE: natywne okno
         public ICoreAPI? api;
         public ICoreClientAPI? ClientApi;
         public ICoreServerAPI? ServerApi;
@@ -80,8 +80,7 @@ namespace TemperatureMonitor
                 // Pobierz język z ustawień klienta i zaktualizuj tłumaczenia
                 translation = new Translation(this.ClientApi, Lang.CurrentLocale);
                 
-                // Inicjalizacja interfejsu ImGui
-                temperatureImGuiDialog = new TemperatureImGuiDialog(api, translation);
+                temperatureDialog = new TemperatureDialog(api, translation);
                 
                 // Rejestracja kanału i wiadomości sieciowych
                 api.Logger.Debug("[TemperatureMonitor] Registering network channel");
@@ -195,8 +194,7 @@ namespace TemperatureMonitor
                 return;
             }
             
-            // Zamiast wyświetlać dane w chacie, użyj interfejsu ImGui
-            temperatureImGuiDialog?.ShowDialog(message.JsonData);
+            temperatureDialog?.ShowDialog(message.JsonData);
         }
 
         // Nowa metoda do wyświetlania danych z otrzymanego JSON-a
@@ -640,6 +638,13 @@ namespace TemperatureMonitor
         {
             try
             {
+                // NOWE: jeśli okno jest otwarte – Alt+T je zamyka, bez pytania serwera
+                if (temperatureDialog != null && temperatureDialog.IsOpened())
+                {
+                    temperatureDialog.TryClose();
+                    return true;
+                }
+                
                 if (ClientApi == null)
                 {
                     Console.WriteLine("[TemperatureMonitor] Error: ClientApi is null");
@@ -1012,10 +1017,7 @@ namespace TemperatureMonitor
                     ServerApi.Logger.Notification("[TemperatureMonitor] Unregistered game tick listener");
                 }
             }
-            
-            // Zwolnij zasoby interfejsu ImGui
-            temperatureImGuiDialog?.Dispose();
-            
+           
             base.Dispose();
         }
 
