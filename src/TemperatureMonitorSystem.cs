@@ -39,6 +39,7 @@ namespace TemperatureMonitor
         string? worldSpecificPath;
         private Translation? translation;
         private TemperatureImGuiDialog? temperatureImGuiDialog;
+        private TemperatureDialog? temperatureDialog;   // NOWE: natywne okno
         public ICoreAPI? api;
         public ICoreClientAPI? ClientApi;
         public ICoreServerAPI? ServerApi;
@@ -82,6 +83,7 @@ namespace TemperatureMonitor
                 
                 // Inicjalizacja interfejsu ImGui
                 temperatureImGuiDialog = new TemperatureImGuiDialog(api, translation);
+                temperatureDialog = new TemperatureDialog(api, translation);
                 
                 // Rejestracja kanału i wiadomości sieciowych
                 api.Logger.Debug("[TemperatureMonitor] Registering network channel");
@@ -196,7 +198,8 @@ namespace TemperatureMonitor
             }
             
             // Zamiast wyświetlać dane w chacie, użyj interfejsu ImGui
-            temperatureImGuiDialog?.ShowDialog(message.JsonData);
+            // temperatureImGuiDialog?.ShowDialog(message.JsonData);
+            temperatureDialog?.ShowDialog(message.JsonData);
         }
 
         // Nowa metoda do wyświetlania danych z otrzymanego JSON-a
@@ -640,6 +643,13 @@ namespace TemperatureMonitor
         {
             try
             {
+                // NOWE: jeśli okno jest otwarte – Alt+T je zamyka, bez pytania serwera
+                if (temperatureDialog != null && temperatureDialog.IsOpened())
+                {
+                    temperatureDialog.TryClose();
+                    return true;
+                }
+                
                 if (ClientApi == null)
                 {
                     Console.WriteLine("[TemperatureMonitor] Error: ClientApi is null");
