@@ -38,7 +38,6 @@ namespace TemperatureMonitor
         
         string? worldSpecificPath;
         private Translation? translation;
-        private TemperatureImGuiDialog? temperatureImGuiDialog;
         private TemperatureDialog? temperatureDialog;   // NOWE: natywne okno
         public ICoreAPI? api;
         public ICoreClientAPI? ClientApi;
@@ -81,8 +80,6 @@ namespace TemperatureMonitor
                 // Pobierz język z ustawień klienta i zaktualizuj tłumaczenia
                 translation = new Translation(this.ClientApi, Lang.CurrentLocale);
                 
-                // Inicjalizacja interfejsu ImGui
-                temperatureImGuiDialog = new TemperatureImGuiDialog(api, translation);
                 temperatureDialog = new TemperatureDialog(api, translation);
                 
                 // Rejestracja kanału i wiadomości sieciowych
@@ -197,8 +194,6 @@ namespace TemperatureMonitor
                 return;
             }
             
-            // Zamiast wyświetlać dane w chacie, użyj interfejsu ImGui
-            // temperatureImGuiDialog?.ShowDialog(message.JsonData);
             temperatureDialog?.ShowDialog(message.JsonData);
         }
 
@@ -1022,10 +1017,7 @@ namespace TemperatureMonitor
                     ServerApi.Logger.Notification("[TemperatureMonitor] Unregistered game tick listener");
                 }
             }
-            
-            // Zwolnij zasoby interfejsu ImGui
-            temperatureImGuiDialog?.Dispose();
-            
+           
             base.Dispose();
         }
 
