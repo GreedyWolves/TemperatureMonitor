@@ -158,11 +158,12 @@ namespace TemperatureMonitor
             // Dół: przełącznik trybu szklarniowego
             ElementBounds switchBounds = ElementBounds.Fixed(0, bottomTop, 25, 25);
             ElementBounds switchLabelBounds = ElementBounds.Fixed(35, bottomTop + 4, 400, 25);
+            ElementBounds greenhouseHintBounds = ElementBounds.Fixed(35, bottomTop, 250, 25);
 
             ElementBounds bgBounds = ElementBounds.Fill.WithFixedPadding(GuiStyle.ElementToDialogPadding);
             bgBounds.BothSizing = ElementSizing.FitToChildren;
             bgBounds.WithChildren(prevBounds, yearTextBounds, nextBounds, yearStatsBounds,
-                monthsBounds, daysBounds, switchBounds, switchLabelBounds);
+                monthsBounds, daysBounds, switchBounds, switchLabelBounds, greenhouseHintBounds);
 
             ElementBounds dialogBounds = ElementStdBounds.AutosizedMainDialog.WithAlignment(EnumDialogArea.CenterMiddle);
 
@@ -178,7 +179,8 @@ namespace TemperatureMonitor
                 .AddInset(monthsBounds)
                 .AddInset(daysBounds)
                 .AddSwitch(OnGreenhouseToggled, switchBounds, "greenhouseSwitch", 25)
-                .AddStaticText(translation.Get("greenhouse_mode"), CairoFont.WhiteSmallText(), switchLabelBounds);
+                .AddStaticText(translation.Get("greenhouse_mode"), CairoFont.WhiteSmallText(), switchLabelBounds)
+                .AddHoverText(translation.Get("greenhouse_tooltip"), CairoFont.WhiteSmallText(), 300, greenhouseHintBounds);
 
             // Przyciski lat tylko wtedy, gdy jest dokąd przejść
             if (prevYear != null)
