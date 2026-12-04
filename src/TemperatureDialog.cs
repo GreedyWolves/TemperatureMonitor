@@ -29,6 +29,11 @@ namespace TemperatureMonitor
         private const double MinColX = 140;
         private const double MaxColX = 210;
         private const double ValueColWidth = 60;
+        // Pasek przewijania w panelu dni (wewnątrz ramki, jak w podręczniku gry)
+        private const double ScrollbarWidth = 20;
+        // Kolumny panelu dni liczone od prawej krawędzi – robią miejsce na pasek
+        private const double DayMaxColX = PanelWidth - PanelPadding - ScrollbarWidth - 5 - ValueColWidth;
+        private const double DayMinColX = DayMaxColX - 70;
 
         // Przesunięcie tekstu w dół, żeby był wyrównany z przyciskami w tym samym wierszu
         private const double TextOffsetY = 4;
@@ -43,6 +48,8 @@ namespace TemperatureMonitor
 
         private int selectedYear;
         private int selectedMonth;
+        // Przewijana zawartość listy dni – przesuwamy ją przy ruchu paska
+        private ElementBounds? daysContentBounds;
 
         // Skrót Alt+T obsługuje TemperatureMonitorSystem, więc okno nie rejestruje własnego
         public override string ToggleKeyCombinationCode => null!;
@@ -118,7 +125,7 @@ namespace TemperatureMonitor
             ComposeDialog();
             return true;
         }
-        
+
         private void SelectMonth(int month)
         {
             selectedMonth = month;
@@ -216,6 +223,13 @@ namespace TemperatureMonitor
 
             GuiElementToggleButton? selectedMonthButton = SingleComposer.GetToggleButton(MonthKey(selectedMonth));
             if (selectedMonthButton != null) selectedMonthButton.On = true;
+
+            // Pasek przewijania istnieje tylko, gdy dni nie mieszczą się w panelu
+            GuiElementScrollbar? daysScrollbar = SingleComposer.GetScrollbar("daysScrollbar");
+            if (daysScrollbar != null && daysContentBounds != null)
+            {
+                daysScrollbar.SetHeights((float)(MaxVisibleDays * RowHeight), (float)daysContentBounds.fixedHeight);
+            }
         }
 
         /// <summary>
@@ -223,7 +237,7 @@ namespace TemperatureMonitor
         /// </summary>
         private void AddMonthRows(GuiComposer composer, ElementBounds panel)
         {
-            AddHeaderRow(composer, panel, translation.Get("month"));
+            AddHeaderRow(composer, panel, translation.Get("month"), MinColX, MaxColX);
 
             JObject? months = GetMonths(selectedYear);
             for (int month = 1; month <= MonthsPerYear; month++)
@@ -247,11 +261,14 @@ namespace TemperatureMonitor
         }
 
         /// <summary>
-        /// Prawy panel: nagłówek + dni wybranego miesiąca (na razie maks. 12 – przewijanie w kroku 3).
+        /// Prawy panel: stały nagłówek + przewijana lista dni wybranego miesiąca.
+        /// Wiersze to teksty dynamiczne (rysowane co klatkę), więc można je przesuwać;
+        /// obszar przycięcia (clip) ukrywa wszystko, co wystaje poza widoczną część.
         /// </summary>
         private void AddDayRows(GuiComposer composer, ElementBounds panel)
         {
-            AddHeaderRow(composer, panel, translation.Get("day"));
+            daysContentBounds = null;
+            AddHeaderRow(composer, panel, translation.Get("day"), DayMinColX, DayMaxColX);
 
             JObject? days = GetChild(GetMonths(selectedYear), selectedMonth)?["days"] as JObject;
             List<int> dayNumbers = GetNumberedKeys(days);
@@ -263,26 +280,64 @@ namespace TemperatureMonitor
                 return;
             }
 
-            int row = 1;
-            foreach (int day in dayNumbers.Take(MaxVisibleDays))
+            // Widoczny obszar: pod nagłówkiem, wysokość 12 wierszy, bez miejsca na pasek
+            double listTop = PanelPadding + RowHeight;
+            double visibleHeight = MaxVisibleDays * RowHeight;
+            double contentHeight = dayNumbers.Count * RowHeight;
+
+            ElementBounds clipBounds = ElementBounds.Fixed(0, listTop, PanelWidth - ScrollbarWidth - PanelPadding, visibleHeight);
+            panel.WithChild(clipBounds);
+
+            // Treść o pełnej wysokości – to ją przesuwamy w górę/dół
+            ElementBounds contentBounds = ElementBounds.Fixed(0, 0, clipBounds.fixedWidth, contentHeight);
+            clipBounds.WithChild(contentBounds);
+            daysContentBounds = contentBounds;
+
+            composer.BeginClip(clipBounds);
+            for (int i = 0; i < dayNumbers.Count; i++)
             {
-                double y = PanelPadding + row * RowHeight;
-                composer.AddStaticText(day.ToString(), CairoFont.WhiteSmallText(),
-                    RowBounds(panel, NameColX, y + TextOffsetY, NameColWidth));
-                AddValueCells(composer, panel, y, GetChild(days, day));
-                row++;
+                int day = dayNumbers[i];
+                JObject? dayData = GetChild(days, day);
+                double y = i * RowHeight + TextOffsetY;
+
+                composer.AddDynamicText(day.ToString(), CairoFont.WhiteSmallText(),
+                    RowBounds(contentBounds, NameColX, y, DayMinColX - NameColX));
+                composer.AddDynamicText(FormatTemperature(GetValue(dayData, "min")), ValueFont(),
+                    RowBounds(contentBounds, DayMinColX, y, ValueColWidth));
+                composer.AddDynamicText(FormatTemperature(GetValue(dayData, "max")), ValueFont(),
+                    RowBounds(contentBounds, DayMaxColX, y, ValueColWidth));
+            }
+            composer.EndClip();
+
+            // Pasek tylko wtedy, gdy dni się nie mieszczą
+            if (contentHeight > visibleHeight)
+            {
+                ElementBounds scrollbarBounds = ElementBounds.Fixed(PanelWidth - ScrollbarWidth - PanelPadding, listTop, ScrollbarWidth, visibleHeight);
+                panel.WithChild(scrollbarBounds);
+                composer.AddVerticalScrollbar(OnDaysScrolled, scrollbarBounds, "daysScrollbar");
             }
         }
 
+        /// <summary>
+        /// Ruch paska: przesuwamy treść o wartość paska w górę i przeliczamy pozycje
+        /// (CalcWorldBounds przelicza też wszystkie wiersze-dzieci).
+        /// </summary>
+        private void OnDaysScrolled(float value)
+        {
+            if (daysContentBounds == null) return;
+
+            daysContentBounds.fixedY = -value;
+            daysContentBounds.CalcWorldBounds();
+        }
         /// <summary>Wiersz nagłówków kolumn: [pierwsza kolumna] [Min] [Max].</summary>
-        private void AddHeaderRow(GuiComposer composer, ElementBounds panel, string firstColumn)
+        private void AddHeaderRow(GuiComposer composer, ElementBounds panel, string firstColumn, double minColX, double maxColX)
         {
             double y = PanelPadding + TextOffsetY;
             composer.AddStaticText(firstColumn, HeaderFont(), RowBounds(panel, NameColX, y, NameColWidth));
             composer.AddStaticText(translation.Get("min_temp"), HeaderFont().WithOrientation(EnumTextOrientation.Right),
-                RowBounds(panel, MinColX, y, ValueColWidth));
+                RowBounds(panel, minColX, y, ValueColWidth));
             composer.AddStaticText(translation.Get("max_temp"), HeaderFont().WithOrientation(EnumTextOrientation.Right),
-                RowBounds(panel, MaxColX, y, ValueColWidth));
+                RowBounds(panel, maxColX, y, ValueColWidth));
         }
 
         /// <summary>Kolumny Min i Max dla jednego wiersza (miesiąca lub dnia).</summary>
