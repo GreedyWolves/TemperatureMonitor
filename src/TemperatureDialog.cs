@@ -106,11 +106,19 @@ namespace TemperatureMonitor
         private bool ChangeYear(int year)
         {
             selectedYear = year;
-            SelectDefaultMonth(preferCurrentMonth: year == capi.World.Calendar.Year);
+
+            // Zostajemy przy tym samym miesiącu, jeśli nowy rok ma dla niego dane –
+            // dzięki temu przyciski < > pozwalają porównać ten sam miesiąc rok do roku
+            bool hasSameMonth = GetChild(GetMonths(year), selectedMonth) != null;
+            if (!hasSameMonth)
+            {
+                SelectDefaultMonth(preferCurrentMonth: year == capi.World.Calendar.Year);
+            }
+
             ComposeDialog();
             return true;
         }
-
+        
         private void SelectMonth(int month)
         {
             selectedMonth = month;
