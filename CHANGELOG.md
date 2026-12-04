@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.10.0] - 2026-12-04
+### Changed
+- Temperature history window rebuilt using the native Vintage Story GUI (replaces VSImGui)
+  - Fixes the window opening outside the game in fullscreen mode
+  - Full support for non-ASCII characters (e.g. Polish diacritics)
+  - Window scales with the game's GUI scale setting
+- New layout: year navigation in the header, month list and day list side by side
+- Full month names instead of abbreviations
+- Selected month is kept when switching years, for easy year-to-year comparison
+- Greenhouse mode setting is now stored in `ModConfig/temperaturemonitor_client.json` (previous setting is not carried over)
+
+### Added
+- Previous year's min/max shown in grey next to each day's values
+- All days of the month are listed (based on the world's days-per-month setting); days without measurements are shown empty
+- Year min/max summary in the window header
+- Scrollable day list for worlds with more than 12 days per month
+- Tooltip for greenhouse mode
+
+### Removed
+- VSImGui dependency – the mod no longer requires VSImGui
+- Font size controls (use the game's GUI scale setting instead)
+
 ## [0.9.10] - 2026-11-08
 ### Changed
 - Updated for Vintage Story 1.22 (requires game 1.22.0 or newer)
