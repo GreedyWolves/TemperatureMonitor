@@ -30,11 +30,16 @@ namespace TemperatureMonitor
         private const double MaxColX = 210;
         private const double ValueColWidth = 60;
         // Pasek przewijania w panelu dni (wewnątrz ramki, jak w podręczniku gry)
+                // Panel dni jest szerszy – mieści wartości z poprzedniego roku
+        private const double DaysPanelWidth = 400;
         private const double ScrollbarWidth = 20;
-        // Kolumny panelu dni liczone od prawej krawędzi – robią miejsce na pasek
-        private const double DayMaxColX = PanelWidth - PanelPadding - ScrollbarWidth - 5 - ValueColWidth;
-        private const double DayMinColX = DayMaxColX - 70;
+        private const double PrevValueGap = 5;   // odstęp między wartością a nawiasem z poprzedniego roku
 
+        // Kolumny panelu dni: [dzień] [min] [(min rok-1)] [maks] [(maks rok-1)]
+        private const double DayMinColX = 60;
+        private const double DayPrevMinColX = DayMinColX + ValueColWidth + PrevValueGap;
+        private const double DayMaxColX = DayPrevMinColX + ValueColWidth + 15;
+        private const double DayPrevMaxColX = DayMaxColX + ValueColWidth + PrevValueGap;
         // Przesunięcie tekstu w dół, żeby był wyrównany z przyciskami w tym samym wierszu
         private const double TextOffsetY = 4;
 
@@ -153,7 +158,7 @@ namespace TemperatureMonitor
             double panelsTop = top + HeaderHeight + 10;
             double panelHeight = (MonthsPerYear + 1) * RowHeight + 2 * PanelPadding; // nagłówek + 12 wierszy
             double bottomTop = panelsTop + panelHeight + 10;
-            double totalWidth = 2 * PanelWidth + PanelGap;
+            double totalWidth = PanelWidth + PanelGap + DaysPanelWidth;
 
             // Sąsiednie lata z danymi (null = brak, wtedy nie pokazujemy przycisku)
             List<int> years = GetNumberedKeys(temperatureData);
@@ -168,7 +173,7 @@ namespace TemperatureMonitor
 
             // Panele
             ElementBounds monthsBounds = ElementBounds.Fixed(0, panelsTop, PanelWidth, panelHeight);
-            ElementBounds daysBounds = ElementBounds.Fixed(PanelWidth + PanelGap, panelsTop, PanelWidth, panelHeight);
+            ElementBounds daysBounds = ElementBounds.Fixed(PanelWidth + PanelGap, panelsTop, DaysPanelWidth, panelHeight);
 
             // Dół: przełącznik trybu szklarniowego
             ElementBounds switchBounds = ElementBounds.Fixed(0, bottomTop, 25, 25);
@@ -261,63 +266,86 @@ namespace TemperatureMonitor
         }
 
         /// <summary>
-        /// Prawy panel: stały nagłówek + przewijana lista dni wybranego miesiąca.
-        /// Wiersze to teksty dynamiczne (rysowane co klatkę), więc można je przesuwać;
-        /// obszar przycięcia (clip) ukrywa wszystko, co wystaje poza widoczną część.
+        /// Prawy panel: stały nagłówek + przewijana lista dni 1..DaysPerMonth.
+        /// Obok bieżących wartości (szare, w nawiasie) te same dni z poprzedniego roku.
+        /// Brak pomiaru = pusta komórka (np. gdy chunk z czujnikiem był nieaktywny).
         /// </summary>
         private void AddDayRows(GuiComposer composer, ElementBounds panel)
         {
             daysContentBounds = null;
             AddHeaderRow(composer, panel, translation.Get("day"), DayMinColX, DayMaxColX);
 
-            JObject? days = GetChild(GetMonths(selectedYear), selectedMonth)?["days"] as JObject;
-            List<int> dayNumbers = GetNumberedKeys(days);
+            JObject? days = GetDays(selectedYear, selectedMonth);
+            JObject? prevDays = GetDays(selectedYear - 1, selectedMonth);
 
-            if (dayNumbers.Count == 0)
+            if (days == null && prevDays == null)
             {
                 composer.AddStaticText(translation.Get("no_data"), MutedFont(),
-                    RowBounds(panel, NameColX, PanelPadding + RowHeight + TextOffsetY, PanelWidth - 2 * PanelPadding));
+                    RowBounds(panel, NameColX, PanelPadding + RowHeight + TextOffsetY, DaysPanelWidth - 2 * PanelPadding));
                 return;
             }
 
-            // Widoczny obszar: pod nagłówkiem, wysokość 12 wierszy, bez miejsca na pasek
+            // Szare nagłówki nad kolumnami z poprzedniego roku – tylko gdy są dane do porównania
+            if (prevDays != null)
+            {
+                string prevYearLabel = $"({translation.Get("year")} {selectedYear - 1})";
+                double headerY = PanelPadding + TextOffsetY;
+                composer.AddStaticText(prevYearLabel, MutedFont(), RowBounds(panel, DayPrevMinColX, headerY, 70));
+                composer.AddStaticText(prevYearLabel, MutedFont(), RowBounds(panel, DayPrevMaxColX, headerY, 70));
+            }
+
+            // Liczba dni z ustawień świata; gdyby w danych był dzień "dalej" (zmiana ustawienia) – pokaż i jego
+            int lastDayInData = GetNumberedKeys(days).Concat(GetNumberedKeys(prevDays)).DefaultIfEmpty(0).Max();
+            int dayCount = Math.Max(capi.World.Calendar.DaysPerMonth, lastDayInData);
+
             double listTop = PanelPadding + RowHeight;
             double visibleHeight = MaxVisibleDays * RowHeight;
-            double contentHeight = dayNumbers.Count * RowHeight;
+            double contentHeight = dayCount * RowHeight;
 
-            ElementBounds clipBounds = ElementBounds.Fixed(0, listTop, PanelWidth - ScrollbarWidth - PanelPadding, visibleHeight);
+            ElementBounds clipBounds = ElementBounds.Fixed(0, listTop, DaysPanelWidth - ScrollbarWidth - PanelPadding, visibleHeight);
             panel.WithChild(clipBounds);
 
-            // Treść o pełnej wysokości – to ją przesuwamy w górę/dół
             ElementBounds contentBounds = ElementBounds.Fixed(0, 0, clipBounds.fixedWidth, contentHeight);
             clipBounds.WithChild(contentBounds);
             daysContentBounds = contentBounds;
 
             composer.BeginClip(clipBounds);
-            for (int i = 0; i < dayNumbers.Count; i++)
+            for (int day = 1; day <= dayCount; day++)
             {
-                int day = dayNumbers[i];
+                double y = (day - 1) * RowHeight + TextOffsetY;
                 JObject? dayData = GetChild(days, day);
-                double y = i * RowHeight + TextOffsetY;
+                JObject? prevDayData = GetChild(prevDays, day);
 
+                // Numer dnia zawsze – widać, którego dnia brakuje
                 composer.AddDynamicText(day.ToString(), CairoFont.WhiteSmallText(),
                     RowBounds(contentBounds, NameColX, y, DayMinColX - NameColX));
-                composer.AddDynamicText(FormatTemperature(GetValue(dayData, "min")), ValueFont(),
-                    RowBounds(contentBounds, DayMinColX, y, ValueColWidth));
-                composer.AddDynamicText(FormatTemperature(GetValue(dayData, "max")), ValueFont(),
-                    RowBounds(contentBounds, DayMaxColX, y, ValueColWidth));
+
+                // Bieżący rok (puste, jeśli brak pomiaru)
+                AddDayCell(composer, contentBounds, FormatTemperatureOrNull(GetValue(dayData, "min"), "°C"), ValueFont(), DayMinColX, y);
+                AddDayCell(composer, contentBounds, FormatTemperatureOrNull(GetValue(dayData, "max"), "°C"), ValueFont(), DayMaxColX, y);
+
+                // Poprzedni rok – szare, w nawiasie, bez jednostki
+                AddDayCell(composer, contentBounds, InParentheses(FormatTemperatureOrNull(GetValue(prevDayData, "min"), "")), MutedFont(), DayPrevMinColX, y);
+                AddDayCell(composer, contentBounds, InParentheses(FormatTemperatureOrNull(GetValue(prevDayData, "max"), "")), MutedFont(), DayPrevMaxColX, y);
             }
             composer.EndClip();
 
-            // Pasek tylko wtedy, gdy dni się nie mieszczą
             if (contentHeight > visibleHeight)
             {
-                ElementBounds scrollbarBounds = ElementBounds.Fixed(PanelWidth - ScrollbarWidth - PanelPadding, listTop, ScrollbarWidth, visibleHeight);
+                ElementBounds scrollbarBounds = ElementBounds.Fixed(DaysPanelWidth - ScrollbarWidth - PanelPadding, listTop, ScrollbarWidth, visibleHeight);
                 panel.WithChild(scrollbarBounds);
                 composer.AddVerticalScrollbar(OnDaysScrolled, scrollbarBounds, "daysScrollbar");
             }
         }
 
+        /// <summary>Dodaje komórkę tylko wtedy, gdy jest co pokazać – brak danych = brak elementu.</summary>
+        private static void AddDayCell(GuiComposer composer, ElementBounds parent, string? text, CairoFont font, double x, double y)
+        {
+            if (string.IsNullOrEmpty(text)) return;
+            composer.AddDynamicText(text, font, RowBounds(parent, x, y, ValueColWidth));
+        }
+
+        private static string? InParentheses(string? text) => text == null ? null : $"({text})";
         /// <summary>
         /// Ruch paska: przesuwamy treść o wartość paska w górę i przeliczamy pozycje
         /// (CalcWorldBounds przelicza też wszystkie wiersze-dzieci).
@@ -405,20 +433,24 @@ namespace TemperatureMonitor
         }
 
         private JObject? GetMonths(int year) => GetChild(temperatureData, year)?["months"] as JObject;
+        private JObject? GetDays(int year, int month) => GetChild(GetMonths(year), month)?["days"] as JObject;
 
         private static float GetValue(JObject? node, string key) => node?[key]?.Value<float>() ?? float.NaN;
 
-        /// <summary>
-        /// Formatuje temperaturę (z uwzględnieniem trybu szklarniowego).
+                /// <summary>
+        /// Formatuje temperaturę (z trybem szklarniowym) albo zwraca null przy braku danych.
         /// Wartości startowe serwera (float.MaxValue/MinValue) traktujemy jak brak danych.
         /// </summary>
-        private string FormatTemperature(float temperature)
+        private string? FormatTemperatureOrNull(float temperature, string unit)
         {
-            if (float.IsNaN(temperature) || Math.Abs(temperature) > 1000f) return "N/A";
+            if (float.IsNaN(temperature) || Math.Abs(temperature) > 1000f) return null;
 
             float displayTemp = settings.GreenhouseMode ? temperature + GreenhouseBonus : temperature;
-            return $"{displayTemp:F1}°C";
+            return $"{displayTemp:F1}{unit}";
         }
+
+        /// <summary>Wersja z jednostką i "N/A" przy braku danych – dla miesięcy i nagłówka roku.</summary>
+        private string FormatTemperature(float temperature) => FormatTemperatureOrNull(temperature, "°C") ?? "N/A";
 
         #endregion
     }
